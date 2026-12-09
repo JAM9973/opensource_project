@@ -1,11 +1,35 @@
+import { useRef, useState } from 'react'
 import { useAnalysis } from '../context/AnalysisContext.jsx'
 import { formatDateTime } from '../lib/format.js'
 import { SAMPLE_ID } from '../sample/sampleResult.js'
 
 export default function AnalysisSelector() {
-  const { supabaseConfigured, sampleEnabled, list, refreshList, selectedId, select } = useAnalysis()
+  const { supabaseConfigured, sampleEnabled, list, refreshList, selectedId, select, provideResult } = useAnalysis()
+  const fileInput = useRef(null)
+  const [importError, setImportError] = useState('')
   const ids = new Set(list.items.map((row) => row.id))
   const orphan = selectedId && selectedId !== SAMPLE_ID && !ids.has(selectedId)
+
+  async function openResult(event) {
+    const input = event.currentTarget
+    const file = input.files[0]
+    input.value = ''
+    if (!file) return
+
+    setImportError('')
+    try {
+      const saved = JSON.parse(await file.text())
+      const result = saved?.result ?? saved
+      if (!Array.isArray(result?.time_series) || !Array.isArray(result?.table_sessions)) {
+        setImportError('완료된 분석 결과 JSON을 선택하세요.')
+        return
+      }
+      const id = typeof saved.id === 'string' && saved.id ? saved.id : crypto.randomUUID()
+      provideResult(id, result)
+    } catch {
+      setImportError('결과 파일을 읽지 못했습니다. JSON 파일을 확인하세요.')
+    }
+  }
 
   return (
     <div className="selector">
@@ -25,6 +49,13 @@ export default function AnalysisSelector() {
           새로고침
         </button>
       </div>
+      <div>
+        <input ref={fileInput} type="file" accept=".json,application/json" aria-label="저장된 결과 JSON" hidden onChange={openResult} />
+        <button type="button" className="button-secondary" onClick={() => fileInput.current.click()}>
+          로컬 결과 열기
+        </button>
+      </div>
+      {importError && <p className="hint hint-error" role="alert">{importError}</p>}
       {!supabaseConfigured && <p className="hint">Supabase 환경변수가 없어 저장된 목록을 불러오지 않습니다.</p>}
       {list.error && <p className="hint hint-error" role="alert">{list.error}</p>}
       {supabaseConfigured && !list.loading && !list.error && list.items.length === 0 && (
