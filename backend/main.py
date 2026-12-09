@@ -48,25 +48,36 @@ def validate_tables(raw):
     return tables
 
 
-def run(identifier, path, polygons, speed_factor=1.0):
+def run(identifier, path, polygons, speed_factor=1.0, sample_fps=0.0):
     with lock:
         jobs[identifier]['status'] = 'processing'
         try:
+            if polygons is None:
+                from .layout import auto_layout
+                profile = auto_layout(path, model_path=os.getenv('LAYOUT_MODEL_PATH', 'yolo11s.pt'))
+                if not profile['tables']:
+                    raise ValueError('영상에서 테이블을 찾지 못했습니다. 테이블이 잘 보이는 영상이나 영역 프로필을 사용하세요.')
+                polygons = validate_tables(json.dumps(profile['tables']))
+
             def progress(n, total):
                 jobs[identifier]['processed_frames'] = n
                 jobs[identifier]['total_frames'] = total
-            result = analyze(path, polygons, os.getenv('MODEL_PATH', 'yolo11n.pt'), progress=progress, speed_factor=speed_factor)
-            jobs[identifier].update(result=result, status='completed', storage='local')
+            result = analyze(path, polygons, os.getenv('MODEL_PATH', 'yolo11n.pt'), progress=progress, speed_factor=speed_factor, sample_fps=sample_fps)
+            storage = 'local'
             url, key = os.getenv('SUPABASE_URL'), os.getenv('SUPABASE_SECRET_KEY')
             if url and key:
                 try:
                     from supabase import create_client
                     db = create_client(url, key)
                     db.table('analyses').upsert({'id': identifier, 'result': result}).execute()
-                    jobs[identifier]['storage'] = 'supabase'
+                    storage = 'supabase'
                 except Exception:
                     logging.exception('Supabase storage failed')
                     jobs[identifier]['storage_error'] = 'Supabase 저장 실패. 로컬 결과는 보관됩니다.'
+            jobs[identifier].update(result=result, status='completed', storage=storage)
+        except ValueError:
+            logging.exception('Analysis %s could not process the video or table regions', identifier)
+            jobs[identifier].update(status='failed', error='영상이나 테이블 영역을 분석할 수 없습니다. 테이블이 잘 보이는 영상 또는 검토한 영역 프로필을 사용하세요.')
         except Exception:
             logging.exception('Analysis %s failed', identifier)
             jobs[identifier]['status'] = 'failed'
@@ -87,10 +98,12 @@ def health():
 
 
 @app.post('/api/analyses', status_code=202)
-async def create(background: BackgroundTasks, video: UploadFile = File(...), tables: str = Form(...), speed_factor: float = Form(1.0, gt=0, le=10000)):
+async def create(background: BackgroundTasks, video: UploadFile = File(...), tables: str | None = Form(None), speed_factor: float = Form(1.0, gt=0, le=10000), sample_fps: float = Form(5.0, ge=0, le=120)):
+    profile = polygons = None
     try:
-        profile = json.loads(tables)
-        polygons = validate_tables(json.dumps(profile['tables']) if isinstance(profile, dict) else tables)
+        if tables is not None:
+            profile = json.loads(tables)
+            polygons = validate_tables(json.dumps(profile['tables']) if isinstance(profile, dict) else tables)
     except (ValueError, TypeError, KeyError, ValidationError):
         raise HTTPException(422, 'tables는 고유 table_id와 3개 이상의 픽셀 좌표 points를 가진 JSON 배열이어야 합니다.')
     if not admission.acquire(blocking=False):
@@ -120,7 +133,7 @@ async def create(background: BackgroundTasks, video: UploadFile = File(...), tab
     finally:
         await video.close()
     jobs[identifier] = {'id': identifier, 'status': 'queued'}
-    background.add_task(run, identifier, path, polygons, speed_factor)
+    background.add_task(run, identifier, path, polygons, speed_factor, sample_fps)
     return jobs[identifier].copy()
 
 

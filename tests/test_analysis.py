@@ -1,5 +1,5 @@
 import unittest
-from backend.analysis import aggregate
+from backend.analysis import aggregate, frame_step
 
 
 class AggregationTests(unittest.TestCase):
@@ -23,6 +23,12 @@ class AggregationTests(unittest.TestCase):
         r = aggregate([(0, {'T1': 0, 'T2': 0})], ['T1','T2'], 1)
         self.assertEqual(r['table_sessions'], [])
         self.assertEqual(r['table_summary'][0]['session_count'], 0)
+
+    def test_frame_step(self):
+        self.assertEqual(frame_step(30, 0), 1)
+        self.assertEqual(frame_step(30, 5), 6)
+        self.assertEqual(frame_step(30, 60), 1)
+        self.assertEqual(frame_step(29.97, 2), 15)
 
 if __name__ == '__main__':
     unittest.main()

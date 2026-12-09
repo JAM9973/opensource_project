@@ -1,0 +1,41 @@
+/* 영역 편집기 전용. 공통 변수(--accent 등)만 사용한다. */
+
+.re { display: grid; gap: 10px; outline: none; }
+.re-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.re-stage {
+  display: block; width: 100%; height: auto; touch-action: none; user-select: none;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);
+}
+.re-stage.is-drawing { cursor: crosshair; }
+
+.re-poly {
+  fill: rgba(255, 255, 255, 0.12); stroke: #fff; stroke-width: 2;
+  vector-effect: non-scaling-stroke; cursor: move;
+}
+.re-poly.is-selected { fill: rgba(36, 86, 214, 0.25); stroke: var(--accent); stroke-width: 3; }
+.re-stage.is-drawing .re-poly { cursor: crosshair; }
+
+.re-label {
+  fill: #fff; stroke: rgba(0, 0, 0, 0.7); stroke-width: 3; paint-order: stroke;
+  font-weight: 700; text-anchor: middle; dominant-baseline: middle; pointer-events: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.re-vertex { fill: var(--accent); stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; cursor: grab; }
+.re-mid { fill: #fff; stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; cursor: copy; opacity: 0.85; }
+.re-draft { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; vector-effect: non-scaling-stroke; }
+
+.re-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.re-item {
+  display: grid; gap: 2px; padding: 6px 8px; width: 132px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.re-item.is-selected { border-color: var(--accent); background: var(--accent-soft); }
+.re-item input { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
+
+.na-sources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.na-file { position: relative; overflow: hidden; }
+.na-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.na-file:has(input:disabled) { opacity: 0.5; }
+.na-file:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }

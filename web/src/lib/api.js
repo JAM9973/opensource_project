@@ -1,4 +1,4 @@
-const base = (import.meta.env.VITE_MODEL_API_BASE_URL ?? '').replace(/\/+$/, '')
+const base = (import.meta.env.VITE_MODEL_API_BASE_URL ?? '').trim().replace(/\/+$/, '')
 
 export const apiConfigured = Boolean(base)
 
@@ -36,14 +36,23 @@ async function request(path, init) {
 /**
  * POST /api/analyses
  * @param {File} video 영상 파일
- * @param {string} profileText 저장된 영역 프로필 JSON 문자열 (그대로 tables로 전송)
+ * @param {string | null} profileText 영역 프로필 JSON 문자열(프로필 객체 또는 영역 배열)
+ * @param {number} sampleFps 초당 분석 프레임 수. 0이면 모든 프레임
  */
-export function createAnalysis(video, profileText) {
+export function createAnalysis(video, profileText, sampleFps = 5) {
   const form = new FormData()
   form.append('video', video)
-  form.append('tables', profileText)
+  if (profileText) form.append('tables', profileText)
   form.append('speed_factor', '1')
+  form.append('sample_fps', String(sampleFps))
   return request('/api/analyses', { method: 'POST', body: form })
+}
+
+/** POST /api/layouts → 테이블 영역 제안이 담긴 프로필 { width, height, reference_image, tables, ... } */
+export function proposeLayout(video) {
+  const form = new FormData()
+  form.append('video', video)
+  return request('/api/layouts', { method: 'POST', body: form })
 }
 
 /** GET /api/analyses/{id} → { id, status, processed_frames?, total_frames?, result?, error?, storage? } */
