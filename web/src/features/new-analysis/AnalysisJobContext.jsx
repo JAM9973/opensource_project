@@ -27,10 +27,10 @@ export function AnalysisJobProvider({ children }) {
     setJob(next)
   }, [])
 
-  const start = useCallback(async (video, profileText) => {
+  const start = useCallback(async (video, profileText, sampleFps) => {
     setJob({ ...idle, status: 'uploading' })
     try {
-      const created = await createAnalysis(video, profileText)
+      const created = await createAnalysis(video, profileText, sampleFps)
       sessionStorage.setItem(STORAGE_KEY, created.id)
       failures.current = 0
       setJob({ ...idle, id: created.id, status: created.status ?? 'queued' })

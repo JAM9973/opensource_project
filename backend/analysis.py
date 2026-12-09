@@ -59,12 +59,23 @@ def aggregate(samples, tables, duration, gap=3.0, bucket=60):
     return stats.finish(duration)
 
 
-def analyze(path, polygons, model_path='yolo11n.pt', progress=None, annotated_path=None, speed_factor=1.0):
+def frame_step(fps, sample_fps):
+    """Frames to advance per analyzed frame. sample_fps 0/None analyzes every frame."""
+    if not sample_fps:
+        return 1
+    if not math.isfinite(sample_fps) or sample_fps < 0:
+        raise ValueError('sample_fps must be zero or positive')
+    return max(1, round(fps/sample_fps))
+
+
+def analyze(path, polygons, model_path='yolo11n.pt', progress=None, annotated_path=None, speed_factor=1.0, sample_fps=0):
     import cv2
     import numpy as np
     from ultralytics import YOLO
     if not math.isfinite(speed_factor) or speed_factor <= 0:
         raise ValueError('speed_factor must be positive')
+    if sample_fps and (not math.isfinite(sample_fps) or sample_fps < 0):
+        raise ValueError('sample_fps must be zero or positive')
     cap, writer = cv2.VideoCapture(str(path)), None
     try:
         fps = cap.get(cv2.CAP_PROP_FPS)
@@ -77,13 +88,14 @@ def analyze(path, polygons, model_path='yolo11n.pt', progress=None, annotated_pa
             if abs(cv2.contourArea(contour))<1 or (contour[:,0]>=width).any() or (contour[:,1]>=height).any() or (contour<0).any():
                 raise ValueError('테이블 영역이 영상 크기를 벗어나거나 면적이 없습니다.')
         model = YOLO(model_path)
-        stats, index = Statistics(contours), 0
+        stats, index, analyzed = Statistics(contours), 0, 0
+        step = frame_step(fps, sample_fps)
         from .camera import CameraRegistration
         registration = None
         transform = np.eye(3)
         registration_failures = 0
         if annotated_path:
-            writer = cv2.VideoWriter(str(annotated_path),cv2.VideoWriter_fourcc(*'mp4v'),fps,(width,height))
+            writer = cv2.VideoWriter(str(annotated_path),cv2.VideoWriter_fourcc(*'mp4v'),fps/step,(width,height))
             if not writer.isOpened():
                 raise ValueError('분석 영상 저장 코덱을 열 수 없습니다.')
         while True:
@@ -110,8 +122,13 @@ def analyze(path, polygons, model_path='yolo11n.pt', progress=None, annotated_pa
                         if cv2.pointPolygonTest(contour,tuple(map(float,reference_center)),False)>=0:
                             counts[key]+=1
                             break
-            stats.add(index/fps*speed_factor,(index+1)/fps*speed_factor,counts)
-            index+=1
+            # Skip frames between samples with grab(): no YOLO/ORB work, only decoding.
+            span = 1
+            while span < step and cap.grab():
+                span += 1
+            stats.add(index/fps*speed_factor,(index+span)/fps*speed_factor,counts)
+            index += span
+            analyzed += 1
             if writer:
                 image = result.plot()
                 for key,contour in contours.items():
@@ -120,13 +137,13 @@ def analyze(path, polygons, model_path='yolo11n.pt', progress=None, annotated_pa
                     x,y = current_contour[0].astype(int)
                     cv2.putText(image,f'{key}: {counts[key]}',(x,y),cv2.FONT_HERSHEY_SIMPLEX,.6,(255,160,0),2)
                 writer.write(image)
-            if progress and (index%30==0 or index==total):
+            if progress and (analyzed%max(1,30//step)==0 or index>=total):
                 progress(index,total)
         if not index:
             raise ValueError('디코딩 가능한 프레임이 없습니다.')
         output = stats.finish(index/fps*speed_factor)
         output['time_basis'] = dict(basis='video_playback' if speed_factor==1 else 'speed_adjusted', unit='seconds', speed_factor=speed_factor, video_duration_seconds=index/fps)
-        output['video'] = dict(width=width,height=height,fps=fps,processed_frames=index)
+        output['video'] = dict(width=width,height=height,fps=fps,processed_frames=index,analyzed_frames=analyzed,frame_step=step)
         return output
     finally:
         cap.release()

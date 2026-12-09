@@ -62,6 +62,13 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(model.call_args.kwargs['speed_factor'],4)
         self.assertEqual(self.client.post('/api/analyses',data={'tables':self.tables,'speed_factor':'0'},files={'video':('a',b'x')}).status_code,422)
 
+    def test_sample_fps_forwarded_and_invalid_rejected(self):
+        with patch.object(main,'analyze',return_value={}) as model, patch.dict(main.os.environ,{'SUPABASE_URL':''}):
+            response = self.client.post('/api/analyses',data={'tables':self.tables,'sample_fps':'2'},files={'video':('a',b'x')})
+            self.assertEqual(response.status_code,202)
+            self.assertEqual(model.call_args.kwargs['sample_fps'],2)
+        self.assertEqual(self.client.post('/api/analyses',data={'tables':self.tables,'sample_fps':'-1'},files={'video':('a',b'x')}).status_code,422)
+
     def test_concurrent_upload_rejected(self):
         main.admission.acquire()
         try:
@@ -69,6 +76,32 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(response.status_code,409)
         finally:
             main.admission.release()
+
+    def test_video_without_profile_uses_detected_regions(self):
+        from backend import layout
+        areas = json.loads(self.tables)
+        with (
+            patch.object(layout, 'auto_layout', return_value={'tables': areas}) as detect,
+            patch.object(main, 'analyze', return_value={'time_series': []}) as model,
+            patch.dict(main.os.environ, {'SUPABASE_URL': ''}),
+        ):
+            response = self.client.post('/api/analyses', files={'video': ('a.mp4', b'video')})
+        self.assertEqual(response.status_code, 202)
+        identifier = response.json()['id']
+        self.assertEqual(self.client.get('/api/analyses/' + identifier).json()['status'], 'completed')
+        self.assertEqual(model.call_args.args[1][0]['table_id'], 'T1')
+        detect.assert_called_once()
+
+    def test_video_without_detectable_tables_releases_slot(self):
+        from backend import layout
+        with patch.object(layout, 'auto_layout', return_value={'tables': []}), patch.object(main, 'analyze') as model:
+            response = self.client.post('/api/analyses', files={'video': ('a.mp4', b'video')})
+        identifier = response.json()['id']
+        status = self.client.get('/api/analyses/' + identifier).json()
+        self.assertEqual(status['status'], 'failed')
+        model.assert_not_called()
+        self.assertTrue(main.admission.acquire(blocking=False))
+        main.admission.release()
 
     def test_automatic_layout_and_edited_profile_reach_analysis(self):
         from backend import layout
